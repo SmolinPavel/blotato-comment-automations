@@ -42,6 +42,37 @@ curl -H "authorization: Bearer $ADMIN_TOKEN" localhost:3000/api/automations/<id>
 curl -H "authorization: Bearer $ADMIN_TOKEN" localhost:3000/api/runs/<runId>
 ```
 
-## Result
+## Result (2026-11-30): passed end to end
 
-_(fill in after the run: screenshots of the reply and DMs, and the run timeline)_
+Account: **@council.ai2** (Council AI). Commenter: **@psmolinp**, an Instagram
+tester on the app. The server ran locally behind an ngrok tunnel on embedded
+Postgres, with the real Instagram adapter.
+
+Run timeline from `GET /api/runs/:id` (UTC):
+
+| Time | Event | Detail |
+| --- | --- | --- |
+| 15:01:35 | `run_started` | "pricing" comment received by webhook |
+| 15:01:36 | `step_done` reply_to_comment | "Sent you a DM!" posted under the comment |
+| 15:01:38 | `step_done` send_dm | "Hey psmolinp! What's the best email…", sent as a **private reply** (`recipient: {comment_id}`) |
+| 15:01:38 | `waiting_for_reply` | timeout 23h |
+| 15:23:53 | `reply_rejected` attempt 1 | the reply was not an email |
+| 15:23:55 | `reprompt_sent` | "Hmm, that doesn't look like an email address…", sent as a normal DM (messaging window now open) |
+| 15:24:19 | `reply_accepted` | email extracted and saved to the contact |
+| 15:24:21 | `step_done` send_dm | "Thanks! Here's our pricing: https://trycouncil.app" |
+| 15:24:21 | `run_completed` | outcome `completed` |
+
+All four sends succeeded on the first attempt. Ten webhooks arrived in total:
+
+- 2 comment events: the user's comment, and **our own "Sent you a DM!" reply
+  coming back as a comment**, which the router dropped as `ignored:own_comment`.
+  This confirms the self-trigger loop the router guards against is real.
+- 3 `is_echo` messages (Instagram's copies of the DMs we sent), dropped at
+  normalization.
+- The user's 2 DMs, plus events with no message id (read receipts), which were
+  dropped.
+
+One thing learned: on Instagram Login, the id a commenter arrives with
+(`from.id`) is the same id their DMs come from (`sender.id`). Routing replies
+therefore worked straight away. The fallback that stores the private reply's
+`recipient_id` was harmless but not needed on this platform.
